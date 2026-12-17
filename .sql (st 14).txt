@@ -1,0 +1,231 @@
+====================================================================
+PERTEMUAN 14 - REVIEW PROYEK KODE
+====================================================================
+
+--- 1. FILE: src/nilai.js (SEBELUM refactor) ---
+// nilai.js
+var DB_PASS="admin123"
+var d=[]
+var tmp
+
+function hit(a,b,c){
+if(a<0||a>100||b<0||b>100||c<0||c>100){
+console.log("nilai tidak valid")
+return null}
+var x=a*0.3+b*0.3+c*0.4
+var g
+if(x>=85){g="A"}else{if(x>=70){g="B"}else{if(x>=55){g="C"}else{if(x>=40){g="D"}else{g="E"}}}}
+console.log("debug",x,g)
+return {n:x,g:g}}
+
+function tambah(n,nim,t,u,a,pw){
+if(pw!="admin123"){console.log("salah password");return false}
+if(n==""||n==null){console.log("nama kosong");return false}
+for(var i=0;i<d.length;i++){
+if(d[i].nim==nim){console.log("nim sudah ada");return false}}
+var r=hit(t,u,a)
+if(r==null){return false}
+d.push({n:n,nim:nim,t:t,u:u,a:a,nilai:r.n,g:r.g})
+console.log("ok")
+return true}
+
+function lap(){
+var s=""
+var tot=0
+var mx=-1
+var nm=""
+var lulus=0
+for(var i=0;i<d.length;i++){
+s=s+d[i].nim+" | "+d[i].n+" | "+d[i].nilai+" | "+d[i].g+"\n"
+tot=tot+d[i].nilai
+if(d[i].nilai>mx){mx=d[i].nilai;nm=d[i].n}
+if(d[i].nilai>=55){lulus++}}
+var avg
+if(d.length>0){avg=tot/d.length}else{avg=0}
+s=s+"rata-rata: "+avg+"\n"
+s=s+"tertinggi: "+nm+" ("+mx+")\n"
+s=s+"lulus: "+lulus+" dari "+d.length+"\n"
+console.log(s)
+return s}
+
+function reset(){d.length=0}
+
+module.exports={hit:hit,tambah:tambah,lap:lap,reset:reset}
+
+--- 2. FILE: src/nilai.js (SESUDAH refactor) ---
+/**
+ * Modul pengelolaan nilai mahasiswa: hitung nilai akhir, tambah data, dan laporan.
+ * Password admin dibaca dari environment variable ADMIN_PASSWORD.
+ */
+
+const SCORE_WEIGHTS = { assignment: 0.3, midterm: 0.3, final: 0.4 };
+const MIN_SCORE = 0;
+const MAX_SCORE = 100;
+const PASSING_SCORE = 55;
+const LOWEST_GRADE = 'E';
+// Urutkan dari batas tertinggi ke terendah.
+const GRADE_THRESHOLDS = [
+  { minScore: 85, grade: 'A' },
+  { minScore: 70, grade: 'B' },
+  { minScore: PASSING_SCORE, grade: 'C' },
+  { minScore: 40, grade: 'D' },
+];
+
+const students = [];
+
+/**
+ * Memeriksa apakah sebuah nilai berada pada rentang 0-100.
+ * @param {number} score - Nilai yang diperiksa
+ * @returns {boolean} true jika nilai valid
+ */
+function isValidScore(score) {
+  return score >= MIN_SCORE && score <= MAX_SCORE;
+}
+
+/**
+ * Mengubah nilai akhir menjadi huruf mutu.
+ * @param {number} finalScore - Nilai akhir (0-100)
+ * @returns {string} Huruf mutu A-E
+ */
+function getGrade(finalScore) {
+  const match = GRADE_THRESHOLDS.find(({ minScore }) => finalScore >= minScore);
+  return match ? match.grade : LOWEST_GRADE;
+}
+
+/**
+ * Menghitung nilai akhir berbobot (tugas 30%, UTS 30%, UAS 40%) dan huruf mutunya.
+ * @param {number} assignment - Nilai tugas (0-100)
+ * @param {number} midterm - Nilai UTS (0-100)
+ * @param {number} final - Nilai UAS (0-100)
+ * @returns {{finalScore: number, grade: string}|null} Hasil, atau null jika ada nilai di luar rentang
+ */
+function calculateFinalScore(assignment, midterm, final) {
+  if (![assignment, midterm, final].every(isValidScore)) {
+    return null;
+  }
+  const finalScore =
+    assignment * SCORE_WEIGHTS.assignment +
+    midterm * SCORE_WEIGHTS.midterm +
+    final * SCORE_WEIGHTS.final;
+  return { finalScore, grade: getGrade(finalScore) };
+}
+
+/**
+ * Menambahkan mahasiswa baru (khusus admin).
+ * @param {{name: string, nim: string, assignment: number, midterm: number, final: number}} student
+ * @param {string} adminPassword - Password admin
+ * @returns {boolean} true jika berhasil ditambahkan, false jika ditolak
+ */
+function addStudent(student, adminPassword) {
+  const expectedPassword = process.env.ADMIN_PASSWORD;
+  if (!expectedPassword || adminPassword !== expectedPassword) {
+    return false;
+  }
+  if (!student.name) {
+    return false;
+  }
+  if (students.some((existing) => existing.nim === student.nim)) {
+    return false;
+  }
+  const result = calculateFinalScore(
+    student.assignment,
+    student.midterm,
+    student.final
+  );
+  if (!result) {
+    return false;
+  }
+  students.push({ ...student, ...result });
+  return true;
+}
+
+/**
+ * Menghitung statistik kelas dari daftar mahasiswa.
+ * @param {Array} list - Daftar mahasiswa
+ * @returns {{average: number, topStudent: object|null, passedCount: number, total: number}} Statistik
+ */
+function calculateStatistics(list) {
+  const total = list.length;
+  const sum = list.reduce((acc, item) => acc + item.finalScore, 0);
+  const topStudent = list.reduce(
+    (best, item) => (!best || item.finalScore > best.finalScore ? item : best),
+    null
+  );
+  const passedCount = list.filter(
+    (item) => item.finalScore >= PASSING_SCORE
+  ).length;
+  return {
+    average: total > 0 ? sum / total : 0,
+    topStudent,
+    passedCount,
+    total,
+  };
+}
+
+/**
+ * Menyusun teks laporan dari daftar mahasiswa dan statistiknya.
+ * @param {Array} list - Daftar mahasiswa
+ * @param {object} stats - Hasil calculateStatistics
+ * @returns {string} Teks laporan
+ */
+function formatReport(list, stats) {
+  const rows = list.map(
+    (item) => `${item.nim} | ${item.name} | ${item.finalScore} | ${item.grade}`
+  );
+  const top = stats.topStudent
+    ? `${stats.topStudent.name} (${stats.topStudent.finalScore})`
+    : '-';
+  return [
+    ...rows,
+    `rata-rata: ${stats.average}`,
+    `tertinggi: ${top}`,
+    `lulus: ${stats.passedCount} dari ${stats.total}`,
+    '',
+  ].join('\n');
+}
+
+/**
+ * Membuat laporan nilai seluruh mahasiswa.
+ * @returns {string} Teks laporan
+ */
+function generateReport() {
+  return formatReport(students, calculateStatistics(students));
+}
+
+/** Mengosongkan data mahasiswa (dipakai pada test). */
+function resetStudents() {
+  students.length = 0;
+}
+
+module.exports = {
+  calculateFinalScore,
+  addStudent,
+  generateReport,
+  resetStudents,
+};
+
+--- 3. PERINTAH TERMINAL & GIT (TUGAS 1 & TUGAS 2) ---
+# Review otomatis cmdmenu
+npx eslint . --ext .js,.jsx
+npx prettier --check .
+npm audit
+
+# Uji CLI cmdmenu di Node 20 dan Node 22
+node --version
+node index.js -f tasks.json folder
+PATH=<node22> node --version
+node index.js -f tasks.json folder
+node index.js -f nonexistent.json x
+
+# Baseline SEBELUM refactor (src/nilai.js)
+npx eslint .
+npx prettier --check .
+npm test
+
+# Verifikasi SESUDAH refactor & riwayat Git
+npx eslint .
+npx prettier --check .
+npm test
+git log --oneline
+git diff --stat da10c6f 6b4824a
+```[cite: 8]
